@@ -1,4 +1,5 @@
-import { CalendarClock, CreditCard, Heart } from "lucide-react";
+import { CalendarClock, CalendarCog, CreditCard, Heart } from "lucide-react";
+import { diaMes } from "../lib/format";
 import { moeda } from "../lib/format";
 import type { Categoria } from "../lib/types";
 
@@ -10,6 +11,9 @@ interface Props {
   compras: { total: number; estornos: number; quantidade: number };
   presumido: { aReceber: number; aPagar: number; valor: number; pendentes: number; indisponivel: boolean };
   onAbrirPrevisoes: () => void;
+  fechamento: string;
+  fechamentoPersonalizado: boolean;
+  onAbrirFechamento: () => void;
   destaque: { nome: string; total: number; quantidade: number } | null;
   categoriasDeGasto: Categoria[];
   idDestaque: string | null;
@@ -55,7 +59,7 @@ function CartaoMenor({ icone, titulo, children }: { icone: React.ReactNode; titu
 }
 
 export default function ResumoCards({
-  carregando, saldoEmConta, temContas, rotuloPeriodo, compras, presumido, onAbrirPrevisoes, destaque, categoriasDeGasto, idDestaque, onTrocarDestaque,
+  carregando, saldoEmConta, temContas, rotuloPeriodo, compras, presumido, onAbrirPrevisoes, fechamento, fechamentoPersonalizado, onAbrirFechamento, destaque, categoriasDeGasto, idDestaque, onTrocarDestaque,
 }: Props) {
   const presumidoVisivel = !carregando && !presumido.indisponivel && temContas;
   const negativo = presumidoVisivel && presumido.valor < 0;
@@ -115,6 +119,15 @@ export default function ResumoCards({
             {carregando ? "Carregando…" : `${compras.quantidade} ${compras.quantidade === 1 ? "compra" : "compras"} no crédito`}
           </p>
           {!carregando && compras.estornos > 0 && <p className="mt-1 text-xs text-aviso">Estornos de {moeda(compras.estornos)} não descontados</p>}
+          <button
+            onClick={onAbrirFechamento}
+            title="Mudar o dia em que esta fatura fecha"
+            aria-label={`Fatura fecha em ${diaMes(fechamento)}${fechamentoPersonalizado ? ", data ajustada por você" : ""}. Mudar`}
+            className={`mt-3 flex w-full items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition-colors hover:bg-painel-2 ${fechamentoPersonalizado ? "border-latao/40 text-latao" : "border-borda text-suave hover:text-texto"}`}
+          >
+            <CalendarCog className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Fecha {diaMes(fechamento)}</span>
+          </button>
         </CartaoMenor>
 
         <CartaoMenor icone={<Heart className="h-3.5 w-3.5" />} titulo={destaque?.nome ?? "Categoria em destaque"}>

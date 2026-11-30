@@ -58,7 +58,8 @@ git push -u origin main
 4. Cole e execute `app-financeiro-backend/migrations/003_edicao_e_faturas.sql`.
 5. Cole e execute `app-financeiro-backend/migrations/004_previsoes.sql`.
 6. Cole e execute `app-financeiro-backend/migrations/005_previsao_por_categoria.sql`.
-7. Clique em **Connect** e copie a string de conexão **com "Connection pooling" ligado** (o host contém `-pooler`).
+7. Cole e execute `app-financeiro-backend/migrations/006_fechamentos.sql`.
+8. Clique em **Connect** e copie a string de conexão **com "Connection pooling" ligado** (o host contém `-pooler`).
    Essa é a `DATABASE_URL`.
 
 ---

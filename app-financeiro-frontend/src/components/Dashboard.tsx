@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, LogOut, Tags } from "lucide-react";
 import { api, mensagemDeErro } from "../lib/api";
 import {
@@ -6,7 +6,8 @@ import {
   gastosPorCategoria, mapaDeCategorias, resumoDeContas, saldoPresumido, totaisDoMes, totalDaCategoria, type Filtros,
 } from "../lib/calculos";
 import { nomeDoMes } from "../lib/format";
-import { chaveDoPeriodo, intervaloDoPeriodo, periodoDeHoje, rotuloDoIntervalo, somarMeses, type Periodo } from "../lib/periodo";
+import { chaveDoPeriodo, fechamentoPadrao, intervaloDoPeriodo, periodoDeHoje, rotuloDoIntervalo, somarMeses, type Fechamentos, type Periodo } from "../lib/periodo";
+import FechamentoModal from "./FechamentoModal";
 import type { Categoria, Conta, Direcao, Previsao, StatusSincronizacao, Transacao } from "../lib/types";
 import AvisosSincronizacao from "./AvisosSincronizacao";
 import CategoriasModal from "./CategoriasModal";
@@ -57,8 +58,35 @@ export default function Dashboard({ onLogout }: DashboardProps) {
   const [dadosPrevisoes, setDadosPrevisoes] = useState<{ chave: string; previsoes: Previsao[] } | null>(null);
   const [previsoesIndisponiveis, setPrevisoesIndisponiveis] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [fechamentos, setFechamentos] = useState<Fechamentos | null>(null); // null = ainda carregando
+  const [modalFechamento, setModalFechamento] = useState(false);
+  const navegou = useRef(false); // depois que voce troca de mes, o painel nao pula sozinho
 
-  const chave = `${periodo.ano}-${periodo.mes}-${versaoTransacoes}`;
+  // Datas de fechamento que voce definiu: carregam antes das transacoes, porque mudam o intervalo do mes
+  useEffect(() => {
+    let ativo = true;
+    api
+      .get("/api/v1/fechamentos")
+      .then((res) => {
+        if (!ativo) return;
+        const mapa: Fechamentos = {};
+        for (const f of res.data.fechamentos as { periodo: string; fechamento: string }[]) mapa[f.periodo] = f.fechamento;
+        setFechamentos(mapa);
+        // abre no periodo em que hoje realmente cai (ex.: fatura fechando dia 30 = dia 28 ainda e deste mes)
+        if (!navegou.current) setPeriodo(periodoDeHoje(new Date(), mapa));
+      })
+      .catch(() => {
+        if (!ativo) return;
+        setFechamentos({}); // segue com as datas padrao
+        setErro("Não foi possível carregar as datas de fechamento; o painel está usando as datas padrão.");
+      });
+    return () => {
+      ativo = false;
+    };
+  }, []);
+
+  const intervalo = useMemo(() => intervaloDoPeriodo(periodo, fechamentos ?? {}), [periodo, fechamentos]);
+  const chave = `${intervalo.de}-${intervalo.ate}-${versaoTransacoes}`;
   const chavePeriodo = chaveDoPeriodo(periodo);
 
   // Categorias, contas e status da sincronizacao (recarrega depois de editar categorias)
@@ -85,8 +113,9 @@ export default function Dashboard({ onLogout }: DashboardProps) {
 
   // Transacoes do mes escolhido
   useEffect(() => {
+    if (!fechamentos) return; // espera saber onde o mes comeca e termina
     let ativo = true;
-    const { de, ate } = intervaloDoPeriodo(periodo);
+    const { de, ate } = intervalo;
     api
       .get("/api/v1/transacoes", { params: { de, ate, incluir_ignoradas: true, limite: 1000 } })
       .then((res) => ativo && setDadosTransacoes({ chave, transacoes: res.data.transacoes }))
@@ -94,7 +123,7 @@ export default function Dashboard({ onLogout }: DashboardProps) {
     return () => {
       ativo = false;
     };
-  }, [chave, periodo]);
+  }, [chave, intervalo, fechamentos]);
 
   // Previsoes (entradas esperadas / saidas previstas) do periodo escolhido
   useEffect(() => {
@@ -124,10 +153,8 @@ export default function Dashboard({ onLogout }: DashboardProps) {
   );
   const semCategoria = useMemo(() => transacoes.filter((t) => !t.ignorar_no_fluxo && t.categoria_id === null).length, [transacoes]);
   const contas = useMemo(() => resumoDeContas(base?.contas ?? []), [base?.contas]);
-  const rotuloPeriodo = useMemo(() => {
-    const { de, ate } = intervaloDoPeriodo(periodo);
-    return rotuloDoIntervalo(de, ate);
-  }, [periodo]);
+  const rotuloPeriodo = rotuloDoIntervalo(intervalo.de, intervalo.ate);
+  const fechamentoPersonalizado = !!fechamentos?.[chavePeriodo];
   const compras = useMemo(() => comprasNoCredito(transacoes), [transacoes]);
   const categoriasDeGasto = useMemo(() => (base?.categorias ?? []).filter((c) => c.tipo === "SAIDA"), [base?.categorias]);
   // a escolhida pelo usuario; se nao houver (ou foi excluida), a que se chama "Gastos da Mae"
@@ -203,7 +230,28 @@ export default function Dashboard({ onLogout }: DashboardProps) {
       };
     });
 
-  const mudarMes = (delta: number) => setPeriodo((p) => somarMeses(p, delta));
+  const mudarMes = (delta: number) => {
+    navegou.current = true;
+    setPeriodo((p) => somarMeses(p, delta));
+  };
+
+  // Fechamento: null = deu certo, ou a mensagem de erro
+  const salvarFechamento = async (data: string | null): Promise<string | null> => {
+    try {
+      if (data === null || data === fechamentoPadrao(periodo)) await api.delete(`/api/v1/fechamentos/${chavePeriodo}`);
+      else await api.put(`/api/v1/fechamentos/${chavePeriodo}`, { fechamento: data });
+      setFechamentos((atual) => {
+        const novo = { ...(atual ?? {}) };
+        if (data === null || data === fechamentoPadrao(periodo)) delete novo[chavePeriodo];
+        else novo[chavePeriodo] = data;
+        return novo;
+      });
+      navegou.current = true; // fica no mes que voce estava ajustando
+      return null;
+    } catch (e: unknown) {
+      return (e as { response?: { data?: { detail?: string } } }).response?.data?.detail ?? "Não foi possível salvar a data de fechamento.";
+    }
+  };
 
   // Atualiza a tela na hora e confirma no servidor; se falhar, desfaz.
   const atualizarLocalmente = (ids: string[], mudanca: Partial<Transacao>) =>
@@ -287,7 +335,7 @@ export default function Dashboard({ onLogout }: DashboardProps) {
               <ChevronLeft className="h-5 w-5 sm:h-4 sm:w-4" />
             </button>
             <button
-              onClick={() => setPeriodo(periodoDeHoje(new Date()))}
+              onClick={() => setPeriodo(periodoDeHoje(new Date(), fechamentos ?? {}))}
               title="Voltar ao período atual"
               className="min-w-0 flex-1 truncate px-1 text-center leading-tight"
             >
@@ -342,6 +390,9 @@ export default function Dashboard({ onLogout }: DashboardProps) {
             indisponivel: previsoesIndisponiveis,
           }}
           onAbrirPrevisoes={() => setModalPrevisoes(true)}
+          fechamento={intervalo.ate}
+          fechamentoPersonalizado={fechamentoPersonalizado}
+          onAbrirFechamento={() => setModalFechamento(true)}
           destaque={destaque}
           categoriasDeGasto={categoriasDeGasto}
           idDestaque={categoriaDestaque?.id ?? null}
@@ -372,6 +423,15 @@ export default function Dashboard({ onLogout }: DashboardProps) {
           </div>
         </div>
       </main>
+
+      {modalFechamento && fechamentos && (
+        <FechamentoModal
+          periodo={periodo}
+          fechamentos={fechamentos}
+          onClose={() => setModalFechamento(false)}
+          onSalvar={salvarFechamento}
+        />
+      )}
 
       {editando && (
         <EditarTransacaoModal
