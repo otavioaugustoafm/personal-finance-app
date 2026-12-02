@@ -53,6 +53,14 @@ export interface Transacao {
   campos_editados: string[];
   original: OriginalBanco;
   categoria_id: string | null;
+  /** de onde veio a categoria: voce, uma regra, o historico ou a IA (null = ainda nao categorizada) */
+  categoria_origem: "MANUAL" | "REGRA" | "HISTORICO" | "IA" | null;
+  /** sugestao ainda nao confirmada (IA, ou regra "provavel"): mostra o ✦ */
+  categoria_pendente: boolean;
+  /** por que a IA escolheu, ou por que ficou sem categoria (mostra o x) */
+  motivo_categoria: string | null;
+  regra_texto: string | null;
+  regra_observacao: string | null;
   conta_id: string;
   conta_nome: string | null;
   conta_tipo: Conta["tipo"];
@@ -95,4 +103,24 @@ export interface Previsao {
 export interface PrevisaoCalculada extends Omit<Previsao, "valor"> {
   valor: number;
   automatica: boolean;
+}
+
+/** Regra de categorizacao automatica (o texto e comparado com a descricao original do banco). */
+export interface Regra {
+  id: string;
+  texto: string;
+  comeca_com: boolean;
+  excecao: string | null;
+  valores_exatos: (string | number)[] | null;
+  valor_min: string | number | null;
+  valor_max: string | number | null;
+  categoria_id: string;
+  categoria_nome: string;
+  categoria_cor: string | null;
+  categoria_tipo: Direcao;
+  certeza: boolean;
+  observacao: string | null;
+  ativa: boolean;
+  aplicacoes: number;
+  correcoes: number;
 }

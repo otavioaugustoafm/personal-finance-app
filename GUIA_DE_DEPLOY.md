@@ -59,7 +59,9 @@ git push -u origin main
 5. Cole e execute `app-financeiro-backend/migrations/004_previsoes.sql`.
 6. Cole e execute `app-financeiro-backend/migrations/005_previsao_por_categoria.sql`.
 7. Cole e execute `app-financeiro-backend/migrations/006_fechamentos.sql`.
-8. Clique em **Connect** e copie a string de conexão **com "Connection pooling" ligado** (o host contém `-pooler`).
+8. Cole e execute `app-financeiro-backend/migrations/007_categorizacao_automatica.sql`.
+9. Cole e execute `app-financeiro-backend/migrations/008_analises.sql`.
+10. Clique em **Connect** e copie a string de conexão **com "Connection pooling" ligado** (o host contém `-pooler`).
    Essa é a `DATABASE_URL`.
 
 ---
@@ -154,6 +156,7 @@ Depois de criada:
 | `JWT_SECRET_KEY` | o valor gerado no passo 3.1 |
 | `APP_PASSWORD_HASH` | o hash do passo 3.1 (**sem** as aspas simples) |
 | `ALLOWED_ORIGINS` | `http://localhost:5173` (provisório; troca no passo 11) |
+| `ANTHROPIC_API_KEY` | (opcional) chave da API da Anthropic, para o botão "Análise do mês" |
 
 ---
 
@@ -196,6 +199,7 @@ Variáveis de ambiente (sem aspas):
 | `PLUGGY_CLIENT_ID` | do passo 3.2 |
 | `PLUGGY_CLIENT_SECRET` | do passo 3.2 |
 | `PLUGGY_ITEM_IDS` | itemId do passo 3.2 (vários: separados por vírgula) |
+| `ANTHROPIC_API_KEY` | (opcional) chave da API da Anthropic para a IA sugerir categorias. Sem ela, só regras e histórico funcionam |
 
 **Teste:** aba **Test** → evento `{}` → **Test**. O resultado deve conter `"status": "OK"`. Se você já fez a primeira
 carga no passo 4, vai mostrar `novas: 0` e algumas `atualizadas`, o que é o esperado (nada duplica).

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Eye, EyeOff, Pencil } from "lucide-react";
+import { Check, Eye, EyeOff, Pencil, Sparkles, X } from "lucide-react";
 import { SEM_CATEGORIA, type InfoCategoria } from "../lib/calculos";
 import { diaMes, moeda } from "../lib/format";
 import type { Categoria, Transacao } from "../lib/types";
@@ -60,10 +60,57 @@ function OpcoesCategoria({ categorias, tipoPrincipal }: { categorias: Categoria[
   );
 }
 
+/** Titulo curto do que aconteceu com a categoria desta transacao (ou null quando nao ha nada a mostrar). */
+function rotuloDaMarca(t: Transacao): string | null {
+  if (t.categoria_pendente && t.categoria_origem === "IA") return "Sugerida pela IA";
+  if (t.categoria_pendente && t.categoria_origem === "REGRA") return `Provável, pela regra "${t.regra_texto ?? "?"}"`;
+  if (!t.categoria_id && t.motivo_categoria) return "Não consegui categorizar";
+  return null;
+}
+
+/** ✦ (sugestao a conferir) ou x (nao deu para categorizar). Discreto; tocar mostra o motivo. */
+function MarcaCategoria({ t, aberto, onAlternar }: { t: Transacao; aberto: boolean; onAlternar: () => void }) {
+  const rotulo = rotuloDaMarca(t);
+  if (!rotulo) return null;
+  const sugestao = t.categoria_pendente;
+  const dica = [rotulo, t.motivo_categoria ?? t.regra_observacao].filter(Boolean).join(": ");
+  return (
+    <button
+      onClick={onAlternar}
+      title={dica}
+      aria-label={dica}
+      aria-expanded={aberto}
+      className={`shrink-0 rounded-full p-1.5 transition-colors hover:bg-painel-2 ${aberto ? "bg-painel-2" : ""} ${sugestao ? "text-latao/70 hover:text-latao" : "text-apagado hover:text-suave"}`}
+    >
+      {sugestao ? <Sparkles className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />}
+    </button>
+  );
+}
+
+/** Faixa que abre embaixo da transacao ao tocar no ✦ ou no x. */
+function Explicacao({ t, onConfirmar }: { t: Transacao; onConfirmar: () => void }) {
+  const texto = t.motivo_categoria ?? t.regra_observacao;
+  return (
+    <div className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-fundo/70 px-3 py-2 text-sm sm:col-start-2">
+      <div className="min-w-0 flex-1 basis-56">
+        <span className="font-medium text-suave">{rotuloDaMarca(t)}</span>
+        {texto && <span className="text-apagado"> · {texto}</span>}
+        {!t.categoria_id && <span className="block text-xs text-apagado">Escolha a categoria ao lado: ela vira exemplo para as próximas.</span>}
+      </div>
+      {t.categoria_pendente && (
+        <button onClick={onConfirmar} className="flex items-center gap-1.5 rounded-full border border-latao/40 px-3 py-1.5 text-sm text-latao transition-colors hover:bg-latao/10">
+          <Check className="h-3.5 w-3.5" /> Confirmar
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function ListaTransacoes({
   transacoes, categorias, mapaCategorias, carregando, filtrosAtivos, resumoFiltro, semCategoria,
   onVerSemCategoria, onCategorizar, onIgnorar, onEditar,
 }: Props) {
+  const [explicando, setExplicando] = useState<string | null>(null); // transacao com a faixa do ✦/x aberta
   const [selecionadas, setSelecionadas] = useState<Set<string>>(new Set());
   const [limite, setLimite] = useState(POR_PAGINA);
   const [categoriaEmLote, setCategoriaEmLote] = useState("");
@@ -203,21 +250,24 @@ export default function ListaTransacoes({
                         {t.direcao === "ENTRADA" ? "+" : "−"}
                         {moeda(t.valor)}
                       </span>
-                      <span className="relative col-start-2 min-w-0 justify-self-start sm:order-1 sm:col-start-auto sm:w-full">
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute left-2.5 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full"
-                          style={cor ? { backgroundColor: cor } : { border: "1.5px dashed #6f8f91" }}
-                        />
-                        <select
-                          value={t.categoria_id ?? ""}
-                          onChange={(e) => onCategorizar([t.id], e.target.value || null)}
-                          className={`pilula w-full ${t.categoria_id ? "" : "text-apagado!"}`}
-                          aria-label={`Categoria de ${t.descricao}`}
-                        >
-                          <option value="">Sem categoria</option>
-                          <OpcoesCategoria categorias={categorias} tipoPrincipal={t.direcao} />
-                        </select>
+                      <span className="col-start-2 flex min-w-0 items-center gap-1 justify-self-start sm:order-1 sm:col-start-auto sm:w-full">
+                        <span className="relative min-w-0 sm:flex-1">
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute left-2.5 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full"
+                            style={cor ? { backgroundColor: cor } : { border: "1.5px dashed #6f8f91" }}
+                          />
+                          <select
+                            value={t.categoria_id ?? ""}
+                            onChange={(e) => onCategorizar([t.id], e.target.value || null)}
+                            className={`pilula w-full ${t.categoria_id ? "" : "text-apagado!"}`}
+                            aria-label={`Categoria de ${t.descricao}`}
+                          >
+                            <option value="">Sem categoria</option>
+                            <OpcoesCategoria categorias={categorias} tipoPrincipal={t.direcao} />
+                          </select>
+                        </span>
+                        <MarcaCategoria t={t} aberto={explicando === t.id} onAlternar={() => setExplicando((id) => (id === t.id ? null : t.id))} />
                       </span>
                       <span className="-mr-2 flex items-center justify-end sm:order-3">
                         <button onClick={() => onEditar(t)} className={BOTAO_ICONE} title="Editar transação" aria-label={`Editar ${t.descricao}`}>
@@ -232,6 +282,9 @@ export default function ListaTransacoes({
                           {t.ignorar_no_fluxo ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
                         </button>
                       </span>
+                      {explicando === t.id && (
+                        <Explicacao t={t} onConfirmar={() => { onCategorizar([t.id], t.categoria_id); setExplicando(null); }} />
+                      )}
                     </li>
                   );
                 })}

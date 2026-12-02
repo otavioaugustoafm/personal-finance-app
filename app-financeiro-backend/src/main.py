@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from mangum import Mangum
 
 from src.config import ALLOWED_ORIGINS, validar_config_api
-from src.routes import auth, categorias, contas, fechamentos, previsoes, sincronizacao, transacoes
+from src.routes import analises, auth, categorias, contas, fechamentos, previsoes, regras, sincronizacao, transacoes
 
 validar_config_api()
 
@@ -22,6 +22,8 @@ app.include_router(contas.router)
 app.include_router(transacoes.router)
 app.include_router(previsoes.router)
 app.include_router(fechamentos.router)
+app.include_router(regras.router)
+app.include_router(analises.router)
 app.include_router(sincronizacao.router)
 
 

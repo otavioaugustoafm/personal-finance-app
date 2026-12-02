@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, LogOut, Tags } from "lucide-react";
+import { ChevronLeft, ChevronRight, LogOut, Tags, Wand2 } from "lucide-react";
 import { api, mensagemDeErro } from "../lib/api";
 import {
   FILTROS_VAZIOS, SEM_CATEGORIA, calcularPrevisoes, categoriaDeGastoPorNome, comprasNoCredito, contarFiltrosAtivos, filtrarTransacoes,
@@ -8,6 +8,8 @@ import {
 import { nomeDoMes } from "../lib/format";
 import { chaveDoPeriodo, fechamentoPadrao, intervaloDoPeriodo, periodoDeHoje, rotuloDoIntervalo, somarMeses, type Fechamentos, type Periodo } from "../lib/periodo";
 import FechamentoModal from "./FechamentoModal";
+import RegrasModal from "./RegrasModal";
+import AnaliseModal from "./AnaliseModal";
 import type { Categoria, Conta, Direcao, Previsao, StatusSincronizacao, Transacao } from "../lib/types";
 import AvisosSincronizacao from "./AvisosSincronizacao";
 import CategoriasModal from "./CategoriasModal";
@@ -60,6 +62,8 @@ export default function Dashboard({ onLogout }: DashboardProps) {
   const [erro, setErro] = useState<string | null>(null);
   const [fechamentos, setFechamentos] = useState<Fechamentos | null>(null); // null = ainda carregando
   const [modalFechamento, setModalFechamento] = useState(false);
+  const [modalRegras, setModalRegras] = useState(false);
+  const [modalAnalise, setModalAnalise] = useState(false);
   const navegou = useRef(false); // depois que voce troca de mes, o painel nao pula sozinho
 
   // Datas de fechamento que voce definiu: carregam antes das transacoes, porque mudam o intervalo do mes
@@ -265,7 +269,8 @@ export default function Dashboard({ onLogout }: DashboardProps) {
   };
 
   const categorizar = async (ids: string[], categoriaId: string | null) => {
-    atualizarLocalmente(ids, { categoria_id: categoriaId });
+    // escolher ou confirmar na mao: vira decisao sua (o ✦ e o x somem)
+    atualizarLocalmente(ids, { categoria_id: categoriaId, categoria_origem: "MANUAL", categoria_pendente: false, motivo_categoria: null });
     try {
       if (ids.length === 1) {
         await api.patch(`/api/v1/transacoes/${ids[0]}`, { categoria_id: categoriaId });
@@ -331,7 +336,7 @@ export default function Dashboard({ onLogout }: DashboardProps) {
 
           {/* troca de período: o principal controle de navegação */}
           <div className="flex min-w-0 flex-1 items-center justify-between rounded-full bg-painel p-1 sm:max-w-xs sm:flex-none">
-            <button onClick={() => mudarMes(-1)} aria-label="Período anterior" className="rounded-full p-2.5 text-suave transition-colors hover:bg-painel-2 hover:text-texto sm:p-2">
+            <button onClick={() => mudarMes(-1)} aria-label="Período anterior" className="rounded-full p-2 text-suave transition-colors hover:bg-painel-2 hover:text-texto sm:p-2">
               <ChevronLeft className="h-5 w-5 sm:h-4 sm:w-4" />
             </button>
             <button
@@ -342,23 +347,30 @@ export default function Dashboard({ onLogout }: DashboardProps) {
               <span className="block truncate text-[15px] font-semibold first-letter:uppercase sm:text-sm">{nomeDoMes(periodo.ano, periodo.mes)}</span>
               <span className="block text-xs text-apagado">{rotuloPeriodo}</span>
             </button>
-            <button onClick={() => mudarMes(1)} aria-label="Próximo período" className="rounded-full p-2.5 text-suave transition-colors hover:bg-painel-2 hover:text-texto sm:p-2">
+            <button onClick={() => mudarMes(1)} aria-label="Próximo período" className="rounded-full p-2 text-suave transition-colors hover:bg-painel-2 hover:text-texto sm:p-2">
               <ChevronRight className="h-5 w-5 sm:h-4 sm:w-4" />
             </button>
           </div>
 
-          <div className="flex items-center gap-1 sm:flex-1 sm:justify-end">
+          <div className="flex items-center sm:flex-1 sm:justify-end sm:gap-1">
+            <button
+              onClick={() => setModalRegras(true)}
+              aria-label="Regras"
+              className="flex items-center gap-2 rounded-full p-2.5 text-suave transition-colors hover:bg-painel hover:text-texto sm:px-3.5 sm:py-2"
+            >
+              <Wand2 className="h-5 w-5 sm:h-4 sm:w-4" /> <span className="hidden text-sm sm:inline">Regras</span>
+            </button>
             <button
               onClick={() => setModalCategorias(true)}
               aria-label="Categorias"
-              className="flex items-center gap-2 rounded-full p-3 text-suave transition-colors hover:bg-painel hover:text-texto sm:px-3.5 sm:py-2"
+              className="flex items-center gap-2 rounded-full p-2.5 text-suave transition-colors hover:bg-painel hover:text-texto sm:px-3.5 sm:py-2"
             >
               <Tags className="h-5 w-5 sm:h-4 sm:w-4" /> <span className="hidden text-sm sm:inline">Categorias</span>
             </button>
             <button
               onClick={onLogout}
               aria-label="Sair"
-              className="flex items-center gap-2 rounded-full p-3 text-suave transition-colors hover:bg-painel hover:text-texto sm:px-3.5 sm:py-2"
+              className="flex items-center gap-2 rounded-full p-2.5 text-suave transition-colors hover:bg-painel hover:text-texto sm:px-3.5 sm:py-2"
             >
               <LogOut className="h-5 w-5 sm:h-4 sm:w-4" /> <span className="hidden text-sm sm:inline">Sair</span>
             </button>
@@ -403,7 +415,7 @@ export default function Dashboard({ onLogout }: DashboardProps) {
 
         <div className="grid items-start gap-3 sm:gap-4 lg:grid-cols-3">
           <div className="lg:col-span-1">
-            <GastosPorCategoria gastos={gastos} tipo={tipoGrafico} onTipo={setTipoGrafico} selecionadas={filtros.categorias} onAlternar={alternarCategoria} />
+            <GastosPorCategoria gastos={gastos} tipo={tipoGrafico} onTipo={setTipoGrafico} selecionadas={filtros.categorias} onAlternar={alternarCategoria} onAnalisar={() => setModalAnalise(true)} />
           </div>
           <div className="min-w-0 lg:col-span-2">
             <ListaTransacoes
@@ -423,6 +435,24 @@ export default function Dashboard({ onLogout }: DashboardProps) {
           </div>
         </div>
       </main>
+
+      {modalAnalise && (
+        <AnaliseModal
+          titulo={nomeDoMes(periodo.ano, periodo.mes)}
+          periodo={chavePeriodo}
+          // este periodo e os 3 anteriores, respeitando os fechamentos que voce definiu
+          intervalos={[0, 1, 2, 3].map((i) => intervaloDoPeriodo(somarMeses(periodo, -i), fechamentos ?? {}))}
+          onClose={() => setModalAnalise(false)}
+        />
+      )}
+
+      {modalRegras && (
+        <RegrasModal
+          categorias={base?.categorias ?? []}
+          onClose={() => setModalRegras(false)}
+          onAplicou={() => setVersaoTransacoes((v) => v + 1)}
+        />
+      )}
 
       {modalFechamento && fechamentos && (
         <FechamentoModal

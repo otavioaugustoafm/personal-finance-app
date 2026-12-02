@@ -18,6 +18,7 @@ from decimal import Decimal
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from src.categorizacao import categorizar
 from src.database import get_db_connection
 from src.pluggy import PluggyClient, PluggyError, configuracao_pluggy
 
@@ -111,6 +112,9 @@ def normalizar_transacao(tx: dict, tipo: str) -> dict | None:
         "operacao": tx.get("operationType"),
         "ignorar_no_fluxo": _eh_pagamento_de_fatura(tx, tipo, desc_norm, amount),
         "categoria_id": None,
+        "categoria_origem": None,
+        "categoria_pendente": False,
+        "regra_id": None,
         "campos_editados": [],
         "bruto": tx,
     }
@@ -149,21 +153,23 @@ def _manter_se_editado(campo: str) -> str:
 UPSERT_TRANSACAO = f"""
 INSERT INTO transacoes (conta_id, provedor_transacao_id, provedor_id, data, descricao, valor, direcao,
                         metodo, status, parcela_atual, total_parcelas, operacao, categoria_id,
+                        categoria_origem, categoria_pendente, regra_id,
                         ignorar_no_fluxo, bruto, original, campos_editados)
 VALUES (%(conta_id)s, %(provedor_transacao_id)s, %(provedor_id)s, %(data)s, %(descricao)s, %(valor)s,
         %(direcao)s, %(metodo)s, %(status)s, %(parcela_atual)s, %(total_parcelas)s, %(operacao)s,
-        %(categoria_id)s, %(ignorar_no_fluxo)s, %(bruto)s, %(original)s, %(campos_editados)s)
+        %(categoria_id)s, %(categoria_origem)s, %(categoria_pendente)s, %(regra_id)s, %(ignorar_no_fluxo)s, %(bruto)s, %(original)s, %(campos_editados)s)
 ON CONFLICT (conta_id, provedor_transacao_id) DO UPDATE SET
   {", ".join(_manter_se_editado(c) for c in CAMPOS_EDITAVEIS)},
   provedor_id = EXCLUDED.provedor_id, status = EXCLUDED.status, operacao = EXCLUDED.operacao,
   original = EXCLUDED.original, bruto = EXCLUDED.bruto, sumiu_em = NULL, atualizado_em = now()
-"""  # categoria_id, ignorar_no_fluxo e campos_editados ficam de fora do UPDATE de proposito
+"""  # categoria (e de onde ela veio), ignorar_no_fluxo e campos_editados ficam de fora do UPDATE de proposito
 
 
 def _gravar_transacoes(cur, conta_id, remotas: list[dict], data_de: date) -> dict:
     cur.execute(
         """SELECT id, provedor_transacao_id, data, valor, descricao, direcao, metodo, parcela_atual,
-                  total_parcelas, categoria_id, ignorar_no_fluxo, campos_editados, original
+                  total_parcelas, categoria_id, categoria_origem, categoria_pendente, regra_id,
+                  ignorar_no_fluxo, campos_editados, original
              FROM transacoes WHERE conta_id = %s AND data >= %s""",
         (conta_id, data_de),
     )
@@ -187,6 +193,9 @@ def _gravar_transacoes(cur, conta_id, remotas: list[dict], data_de: date) -> dic
             o, n = orfa["original"], nova["original"]  # compara o que o BANCO disse, nao o que voce editou
             if (o["data"], o["valor"], o["descricao"]) == (n["data"], n["valor"], n["descricao"]):
                 nova["categoria_id"] = orfa["categoria_id"]
+                nova["categoria_origem"] = orfa["categoria_origem"]
+                nova["categoria_pendente"] = orfa["categoria_pendente"]
+                nova["regra_id"] = orfa["regra_id"]
                 nova["ignorar_no_fluxo"] = orfa["ignorar_no_fluxo"]
                 nova["campos_editados"] = list(orfa["campos_editados"])
                 for campo in orfa["campos_editados"]:  # suas edicoes passam para a transacao nova
@@ -340,6 +349,16 @@ def sincronizar(cliente=None, item_ids: list[str] | None = None, hoje: date | No
             logger.exception("Falha ao sincronizar o item %s", item_id[:8])
             erros.append(f"{item_id[:8]}: {erro}")
 
+    # Categoriza o que chegou sem categoria: regras e historico sempre; IA em bloco, com limite diario.
+    # Falha aqui nunca derruba a sincronizacao: as transacoes ja estao gravadas.
+    categorizacao = None
+    try:
+        with get_db_connection() as conn:
+            categorizacao = categorizar(conn, chegaram_novas=totais["novas"] > 0)
+    except Exception as erro:
+        logger.exception("Falha na categorizacao automatica")
+        avisos.append(f"Categorizacao automatica falhou: {erro.__class__.__name__}")
+
     status = "OK" if not erros else ("ERRO" if len(erros) == len(item_ids or []) else "PARCIAL")
     with get_db_connection() as conn, conn.cursor() as cur:
         cur.execute(
@@ -347,7 +366,7 @@ def sincronizar(cliente=None, item_ids: list[str] | None = None, hoje: date | No
                       erro = %s, avisos = %s WHERE id = %s""",
             (status, totais["novas"], totais["atualizadas"], "; ".join(erros) or None, Jsonb(avisos), log_id),
         )
-    return {"status": status, **totais, "avisos": avisos, "erros": erros}
+    return {"status": status, **totais, "avisos": avisos, "erros": erros, "categorizacao": categorizacao}
 
 
 if __name__ == "__main__":

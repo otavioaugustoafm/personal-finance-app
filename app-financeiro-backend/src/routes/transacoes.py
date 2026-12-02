@@ -21,10 +21,13 @@ CAMPOS_NAO_NULOS = ("descricao", "data", "valor", "direcao", "metodo")
 COLUNAS = """t.id, t.data, t.descricao, t.valor, t.direcao, t.metodo, t.status,
              t.parcela_atual, t.total_parcelas, t.ignorar_no_fluxo, t.campos_editados, t.original,
              t.categoria_id, c.nome AS categoria_nome, c.cor AS categoria_cor,
+             t.categoria_origem, t.categoria_pendente, t.motivo_categoria,
+             rg.texto AS regra_texto, rg.observacao AS regra_observacao,
              ct.id AS conta_id, ct.nome AS conta_nome, ct.tipo AS conta_tipo"""
 JUNCOES = """FROM transacoes t
              JOIN contas ct ON ct.id = t.conta_id
-             LEFT JOIN categorias c ON c.id = t.categoria_id"""
+             LEFT JOIN categorias c ON c.id = t.categoria_id
+             LEFT JOIN regras rg ON rg.id = t.regra_id"""
 
 
 class TransacaoUpdate(BaseModel):
@@ -138,7 +141,11 @@ def atualizar(transacao_id: UUID, payload: TransacaoUpdate):
 
     try:
         with get_db_connection() as conn, conn.cursor(row_factory=dict_row) as cur:
-            cur.execute("SELECT original, campos_editados, parcela_atual, total_parcelas FROM transacoes WHERE id = %s FOR UPDATE", (transacao_id,))
+            cur.execute(
+                "SELECT original, campos_editados, parcela_atual, total_parcelas, categoria_id, categoria_origem, regra_id "
+                "FROM transacoes WHERE id = %s FOR UPDATE",
+                (transacao_id,),
+            )
             atual = cur.fetchone()
             if not atual:
                 raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Transacao nao encontrada.")
@@ -160,6 +167,11 @@ def atualizar(transacao_id: UUID, payload: TransacaoUpdate):
                     (editados.discard if igual_ao_banco else editados.add)(campo)  # voltou ao valor do banco = deixa de ser "editado"
             sets.append("campos_editados = %s")
             valores.append(sorted(editados))
+            if "categoria_id" in enviados:
+                # escolher (ou confirmar) a categoria na mao: vira decisao sua, e as regras/IA nao tocam mais nela
+                sets += ["categoria_origem = 'MANUAL'", "categoria_pendente = FALSE", "motivo_categoria = NULL"]
+                if atual["categoria_origem"] == "REGRA" and atual["regra_id"] and payload.categoria_id != atual["categoria_id"]:
+                    cur.execute("UPDATE regras SET correcoes = correcoes + 1 WHERE id = %s", (atual["regra_id"],))
             cur.execute(f"UPDATE transacoes SET {', '.join(sets)}, atualizado_em = now() WHERE id = %s", valores + [transacao_id])
             return _linha(cur, transacao_id)
     except ForeignKeyViolation:
@@ -194,8 +206,19 @@ def categorizar_em_lote(payload: CategorizarEmLote):
     """Atribui a mesma categoria a varias transacoes de uma vez (ate 500)."""
     try:
         with get_db_connection() as conn, conn.cursor() as cur:
+            # regra que tinha categorizado algo e voce trocou = conta uma correcao para ela
             cur.execute(
-                "UPDATE transacoes SET categoria_id = %s, atualizado_em = now() WHERE id = ANY(%s)",
+                """UPDATE regras r SET correcoes = r.correcoes + x.n
+                     FROM (SELECT regra_id, count(*) AS n FROM transacoes
+                            WHERE id = ANY(%s) AND categoria_origem = 'REGRA' AND regra_id IS NOT NULL
+                              AND categoria_id IS DISTINCT FROM %s
+                            GROUP BY regra_id) x
+                    WHERE r.id = x.regra_id""",
+                (payload.ids, payload.categoria_id),
+            )
+            cur.execute(
+                """UPDATE transacoes SET categoria_id = %s, categoria_origem = 'MANUAL', categoria_pendente = FALSE,
+                          motivo_categoria = NULL, atualizado_em = now() WHERE id = ANY(%s)""",
                 (payload.categoria_id, payload.ids),
             )
             return {"atualizadas": cur.rowcount}

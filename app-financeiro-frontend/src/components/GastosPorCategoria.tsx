@@ -1,3 +1,4 @@
+import { Sparkles } from "lucide-react";
 import { SEM_CATEGORIA, type GastoPorCategoria } from "../lib/calculos";
 import { moeda } from "../lib/format";
 import type { Direcao } from "../lib/types";
@@ -8,10 +9,11 @@ interface Props {
   onTipo: (tipo: Direcao) => void;
   selecionadas: string[]; // categorias filtradas (vazio = nenhuma)
   onAlternar: (chave: string) => void;
+  onAnalisar?: () => void;
 }
 
 /** Barras horizontais em HTML/CSS: nomes inteiros, valor e % ao lado, e uma faixa com a proporção de cada categoria. */
-export default function GastosPorCategoria({ gastos, tipo, onTipo, selecionadas, onAlternar }: Props) {
+export default function GastosPorCategoria({ gastos, tipo, onTipo, selecionadas, onAlternar, onAnalisar }: Props) {
   const total = gastos.reduce((acc, g) => acc + g.total, 0);
   const maior = gastos[0]?.total ?? 0;
   const filtrando = selecionadas.length > 0;
@@ -90,6 +92,14 @@ export default function GastosPorCategoria({ gastos, tipo, onTipo, selecionadas,
             })}
           </ul>
         </>
+      )}
+      {onAnalisar && (
+        <button
+          onClick={onAnalisar}
+          className="-mx-1.5 -mb-1.5 mt-3 flex w-[calc(100%+0.75rem)] items-center justify-center gap-1.5 rounded-xl border-t border-borda px-3 pb-1.5 pt-3 text-sm text-suave transition-colors hover:text-latao"
+        >
+          <Sparkles className="h-3.5 w-3.5 text-latao/80" /> Análise do mês
+        </button>
       )}
     </section>
   );

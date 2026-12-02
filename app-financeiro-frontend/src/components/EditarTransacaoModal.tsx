@@ -32,6 +32,17 @@ function Campo({ rotulo, id, dica, children }: { rotulo: string; id: string; dic
   );
 }
 
+/** Linha discreta embaixo da categoria dizendo quem a escolheu. */
+function origemDaCategoria(t: Transacao): string | null {
+  if (!t.categoria_id) return t.motivo_categoria ? `Sem categoria: ${t.motivo_categoria}` : null;
+  switch (t.categoria_origem) {
+    case "REGRA": return `${t.categoria_pendente ? "✦ Provável, pela" : "Aplicada pela"} regra "${t.regra_texto ?? "?"}"${t.regra_observacao ? ` (${t.regra_observacao})` : ""}`;
+    case "HISTORICO": return "Copiada de compras iguais que você já categorizou";
+    case "IA": return `✦ ${t.categoria_pendente ? "Sugerida" : "Escolhida"} pela IA${t.motivo_categoria ? `: ${t.motivo_categoria}` : ""}`;
+    default: return null;
+  }
+}
+
 export default function EditarTransacaoModal({ transacao: t, categorias, onClose, onSalvar, onRestaurar }: Props) {
   const [descricao, setDescricao] = useState(t.descricao);
   const [valor, setValor] = useState(t.valor.toFixed(2).replace(".", ","));
@@ -146,6 +157,7 @@ export default function EditarTransacaoModal({ transacao: t, categorias, onClose
               ) : null;
             })}
           </select>
+          {origemDaCategoria(t) && <p className="mt-1 text-xs text-apagado">{origemDaCategoria(t)}</p>}
         </Campo>
 
         <div className="grid grid-cols-2 gap-3">
