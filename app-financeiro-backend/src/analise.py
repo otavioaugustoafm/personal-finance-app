@@ -18,7 +18,7 @@ from decimal import Decimal
 import requests
 from psycopg.rows import dict_row
 
-from src.categorizacao import chave_historico, motivo_da_api, normalizar
+from src.categorizacao import chave_historico, extrair_resposta, motivo_da_api, normalizar
 
 logger = logging.getLogger("analise")
 
@@ -203,7 +203,7 @@ Nada generico (proibido: "acompanhe seus gastos", "considere economizar"). Se al
 Priorize: categorias que mais subiram ou cairam vs a media dos 3 meses (com o motivo: quais compras puxaram),
 compras fora do padrao (muito acima do normal, possivel cobranca duplicada), recorrentes que mudaram de valor,
 e como o periodo deve fechar (fatura projetada e saldo no fim, considerando as previsoes).
-Responda chamando a ferramenta registrar_analise. No maximo 8 destaques, os mais relevantes primeiro."""
+Responda SOMENTE chamando a ferramenta registrar_analise (sem texto antes ou depois). No maximo 8 destaques, os mais relevantes primeiro."""
 
 
 def _linhas_compras(txs: list[dict]) -> str:
@@ -229,8 +229,8 @@ def chamar_ia(numeros: dict, previsoes: list, compras: list[dict], recorr: list,
             "https://api.anthropic.com/v1/messages",
             headers={"x-api-key": chave_api, "anthropic-version": "2023-06-01", "content-type": "application/json"},
             json={
-                "model": MODELO, "max_tokens": 1500, "system": INSTRUCOES,
-                "tools": [FERRAMENTA], "tool_choice": {"type": "tool", "name": "registrar_analise"},
+                "model": MODELO, "max_tokens": 3000, "system": INSTRUCOES,
+                "tools": [FERRAMENTA], "tool_choice": {"type": "auto"},
                 "messages": [{"role": "user", "content": conteudo}],
             },
             timeout=27,  # o API Gateway corta em 30 s
@@ -243,10 +243,10 @@ def chamar_ia(numeros: dict, previsoes: list, compras: list[dict], recorr: list,
         logger.warning("Analise recusada pela API: %s %s", resp.status_code, resp.text[:500])
         raise ErroAnalise(motivo_da_api(resp))
     corpo = resp.json()
-    bloco = next((b for b in corpo.get("content", []) if b.get("type") == "tool_use"), None)
-    if not bloco:
+    dados = extrair_resposta(corpo, "registrar_analise")
+    if not dados or not dados.get("resumo"):
         raise ErroAnalise("A IA não devolveu a análise. Tente de novo.")
-    texto = {"resumo": str(bloco["input"].get("resumo", "")).strip(), "destaques": bloco["input"].get("destaques", [])[:8]}
+    texto = {"resumo": str(dados.get("resumo", "")).strip(), "destaques": list(dados.get("destaques") or [])[:8]}
     uso = corpo.get("usage", {})
     return texto, {"tokens_in": uso.get("input_tokens", 0), "tokens_out": uso.get("output_tokens", 0)}
 

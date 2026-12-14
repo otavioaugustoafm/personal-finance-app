@@ -110,7 +110,7 @@ Use os exemplos do historico dela como principal referencia: eles mostram como e
 (texto do banco -> nome que ela deu -> categoria). Respeite a direcao: ENTRADA so recebe categoria de entrada,
 SAIDA so de saida. Quando a mesma descricao aparece no historico com categorias diferentes, use o valor e a
 forma de pagamento para decidir; se ainda assim nao der, devolva c = null. Prefira null a chutar.
-Responda chamando a ferramenta classificar, com um resultado para cada transacao."""
+Responda SOMENTE chamando a ferramenta classificar (sem texto antes ou depois), com um resultado para cada transacao."""
 
 
 class ErroIA(Exception):
@@ -128,11 +128,28 @@ def motivo_da_api(resp) -> str:
         return "A conta da Anthropic está sem créditos. Adicione créditos em console.anthropic.com (Billing)."
     if resp.status_code == 401 or "api key" in baixo or "x-api-key" in baixo:
         return "A chave da IA não foi aceita. Confira a ANTHROPIC_API_KEY nas Lambdas."
-    if resp.status_code == 404 or "model" in baixo and "not" in baixo:
+    if resp.status_code == 404 or "not_found" in baixo or ("model" in baixo and "not found" in baixo):
         return f"Modelo da IA não encontrado ({msg[:120]})."
     if resp.status_code in (429, 529):
         return "A IA está sobrecarregada agora. Tente de novo em alguns minutos."
     return f"A IA recusou o pedido ({resp.status_code}): {msg[:200] or 'sem detalhe'}"
+
+
+def extrair_resposta(corpo: dict, ferramenta: str) -> dict | None:
+    """Pega os dados que a IA devolveu: pela ferramenta (o normal) ou, se ela respondeu em texto, pelo JSON do texto.
+    Alguns modelos nao aceitam que a ferramenta seja obrigatoria, entao o app pede e confere aqui."""
+    import json as _json
+    for b in corpo.get("content", []):
+        if b.get("type") == "tool_use" and b.get("name") == ferramenta:
+            return b.get("input") or {}
+    texto = "".join(b.get("text", "") for b in corpo.get("content", []) if b.get("type") == "text")
+    inicio, fim = texto.find("{"), texto.rfind("}")
+    if inicio != -1 and fim > inicio:
+        try:
+            return _json.loads(texto[inicio : fim + 1])
+        except ValueError:
+            return None
+    return None
 
 
 def chamar_ia(categorias: list[dict], exemplos: list[dict], pendentes: list[dict], chave_api: str, modelo: str = IA_MODELO) -> tuple[dict, dict]:
@@ -165,7 +182,7 @@ def chamar_ia(categorias: list[dict], exemplos: list[dict], pendentes: list[dict
                 "max_tokens": 4000,
                 "system": INSTRUCOES,
                 "tools": [FERRAMENTA],
-                "tool_choice": {"type": "tool", "name": "classificar"},
+                "tool_choice": {"type": "auto"},
                 "messages": [{"role": "user", "content": conteudo}],
             },
             timeout=60,
@@ -175,12 +192,12 @@ def chamar_ia(categorias: list[dict], exemplos: list[dict], pendentes: list[dict
     if resp.status_code != 200:
         raise ErroIA(motivo_da_api(resp))
     corpo = resp.json()
-    bloco = next((b for b in corpo.get("content", []) if b.get("type") == "tool_use"), None)
-    if not bloco:
-        raise ErroIA("resposta sem classificacao")
+    dados = extrair_resposta(corpo, "classificar")
+    if dados is None:
+        raise ErroIA("A IA respondeu sem a classificação; tento de novo depois.")
 
     saida: dict = {}
-    for r in bloco["input"].get("resultados", []):
+    for r in dados.get("resultados", []):
         t = cod_tx.get(r.get("t"))
         if not t:
             continue
