@@ -18,7 +18,7 @@ from decimal import Decimal
 import requests
 from psycopg.rows import dict_row
 
-from src.categorizacao import chave_historico, normalizar
+from src.categorizacao import chave_historico, motivo_da_api, normalizar
 
 logger = logging.getLogger("analise")
 
@@ -239,10 +239,9 @@ def chamar_ia(numeros: dict, previsoes: list, compras: list[dict], recorr: list,
         raise ErroAnalise("A IA demorou demais para responder. Tente de novo em instantes.")
     except requests.RequestException:
         raise ErroAnalise("Não foi possível falar com a IA agora.")
-    if resp.status_code == 401:
-        raise ErroAnalise("A chave da IA não foi aceita. Confira a ANTHROPIC_API_KEY na Lambda da API.")
     if resp.status_code != 200:
-        raise ErroAnalise(f"A IA respondeu com erro ({resp.status_code}). Tente de novo mais tarde.")
+        logger.warning("Analise recusada pela API: %s %s", resp.status_code, resp.text[:500])
+        raise ErroAnalise(motivo_da_api(resp))
     corpo = resp.json()
     bloco = next((b for b in corpo.get("content", []) if b.get("type") == "tool_use"), None)
     if not bloco:

@@ -117,6 +117,24 @@ class ErroIA(Exception):
     pass
 
 
+def motivo_da_api(resp) -> str:
+    """Traduz a resposta de erro da API da Anthropic numa frase que diz o que fazer."""
+    try:
+        msg = (resp.json().get("error") or {}).get("message", "")
+    except ValueError:
+        msg = ""
+    baixo = msg.lower()
+    if "credit balance" in baixo:
+        return "A conta da Anthropic está sem créditos. Adicione créditos em console.anthropic.com (Billing)."
+    if resp.status_code == 401 or "api key" in baixo or "x-api-key" in baixo:
+        return "A chave da IA não foi aceita. Confira a ANTHROPIC_API_KEY nas Lambdas."
+    if resp.status_code == 404 or "model" in baixo and "not" in baixo:
+        return f"Modelo da IA não encontrado ({msg[:120]})."
+    if resp.status_code in (429, 529):
+        return "A IA está sobrecarregada agora. Tente de novo em alguns minutos."
+    return f"A IA recusou o pedido ({resp.status_code}): {msg[:200] or 'sem detalhe'}"
+
+
 def chamar_ia(categorias: list[dict], exemplos: list[dict], pendentes: list[dict], chave_api: str, modelo: str = IA_MODELO) -> tuple[dict, dict]:
     """Devolve ({id_transacao: {categoria_id, confianca, motivo}}, uso). Levanta ErroIA se falhar."""
     cod_cat = {f"C{i + 1}": c for i, c in enumerate(categorias)}
@@ -155,7 +173,7 @@ def chamar_ia(categorias: list[dict], exemplos: list[dict], pendentes: list[dict
     except requests.RequestException as erro:
         raise ErroIA(f"sem conexao com a API ({erro.__class__.__name__})")
     if resp.status_code != 200:
-        raise ErroIA(f"API respondeu {resp.status_code}")
+        raise ErroIA(motivo_da_api(resp))
     corpo = resp.json()
     bloco = next((b for b in corpo.get("content", []) if b.get("type") == "tool_use"), None)
     if not bloco:
@@ -307,7 +325,7 @@ def categorizar(conn, chegaram_novas: bool, chamar=None) -> dict:
             sugestoes, uso = chamar(categorias, _exemplos_para_ia(cur, lote), lote, chave_api)
         except ErroIA as erro:
             logger.warning("IA indisponivel: %s", erro)
-            marcar([(t["id"], MOTIVO_IA_FORA) for t in lote])
+            marcar([(t["id"], f"{MOTIVO_IA_FORA} Motivo: {erro}") for t in lote])
             resultado["ia"] = f"erro: {erro}"
             return resultado
 
