@@ -10,6 +10,7 @@ import { chaveDoPeriodo, fechamentoPadrao, intervaloDoPeriodo, periodoDeHoje, ro
 import FechamentoModal from "./FechamentoModal";
 import RegrasModal from "./RegrasModal";
 import AnaliseModal from "./AnaliseModal";
+import ExportarModal from "./ExportarModal";
 import type { Categoria, Conta, Direcao, Previsao, StatusSincronizacao, Transacao } from "../lib/types";
 import AvisosSincronizacao from "./AvisosSincronizacao";
 import CategoriasModal from "./CategoriasModal";
@@ -64,6 +65,7 @@ export default function Dashboard({ onLogout }: DashboardProps) {
   const [modalFechamento, setModalFechamento] = useState(false);
   const [modalRegras, setModalRegras] = useState(false);
   const [modalAnalise, setModalAnalise] = useState(false);
+  const [exportando, setExportando] = useState<string[] | null>(null); // ids marcadas; [] = usar as visiveis
   const navegou = useRef(false); // depois que voce troca de mes, o painel nao pula sozinho
 
   // Datas de fechamento que voce definiu: carregam antes das transacoes, porque mudam o intervalo do mes
@@ -431,10 +433,22 @@ export default function Dashboard({ onLogout }: DashboardProps) {
               onCategorizar={categorizar}
               onIgnorar={ignorar}
               onEditar={setEditando}
+              onExportar={setExportando}
             />
           </div>
         </div>
       </main>
+
+      {exportando && (
+        <ExportarModal
+          selecionadas={filtradas.filter((t) => exportando.includes(t.id))}
+          visiveis={filtradas}
+          mapaCategorias={mapa}
+          nomePeriodo={nomeDoMes(periodo.ano, periodo.mes)}
+          rotuloPeriodo={rotuloPeriodo}
+          onClose={() => setExportando(null)}
+        />
+      )}
 
       {modalAnalise && (
         <AnaliseModal

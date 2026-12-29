@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Eye, EyeOff, Pencil, Sparkles, X } from "lucide-react";
+import { Check, Eye, EyeOff, FileDown, Pencil, Sparkles, X } from "lucide-react";
 import { SEM_CATEGORIA, type InfoCategoria } from "../lib/calculos";
 import { diaMes, moeda } from "../lib/format";
 import type { Categoria, Transacao } from "../lib/types";
@@ -16,6 +16,8 @@ interface Props {
   onCategorizar: (ids: string[], categoriaId: string | null) => void;
   onIgnorar: (id: string, ignorar: boolean) => void;
   onEditar: (transacao: Transacao) => void;
+  /** abre a janela de exportar PDF com as marcadas (vazio = usar as que os filtros mostram) */
+  onExportar: (ids: string[]) => void;
 }
 
 const POR_PAGINA = 100;
@@ -108,7 +110,7 @@ function Explicacao({ t, onConfirmar }: { t: Transacao; onConfirmar: () => void 
 
 export default function ListaTransacoes({
   transacoes, categorias, mapaCategorias, carregando, filtrosAtivos, resumoFiltro, semCategoria,
-  onVerSemCategoria, onCategorizar, onIgnorar, onEditar,
+  onVerSemCategoria, onCategorizar, onIgnorar, onEditar, onExportar,
 }: Props) {
   const [explicando, setExplicando] = useState<string | null>(null); // transacao com a faixa do ✦/x aberta
   const [selecionadas, setSelecionadas] = useState<Set<string>>(new Set());
@@ -147,8 +149,13 @@ export default function ListaTransacoes({
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-borda px-4 py-3">
         <h2 className="font-display text-lg font-semibold tracking-tight text-texto">Transações</h2>
         {!carregando && (
-          <span className="text-sm text-apagado">
+          <span className="flex items-center gap-1 text-sm text-apagado">
             {transacoes.length} {transacoes.length === 1 ? "lançamento" : "lançamentos"}
+            {transacoes.length > 0 && (
+              <button onClick={() => onExportar([])} title="Exportar PDF do que está na lista" aria-label="Exportar PDF" className="-mr-2 ml-1 rounded-full p-2 text-apagado transition-colors hover:bg-painel-2 hover:text-texto">
+                <FileDown className="h-4 w-4" />
+              </button>
+            )}
           </span>
         )}
       </div>
@@ -176,6 +183,9 @@ export default function ListaTransacoes({
             <OpcoesCategoria categorias={categorias} tipoPrincipal="SAIDA" />
           </select>
           <button onClick={aplicarEmLote} disabled={!categoriaEmLote} className="botao-acao">Aplicar</button>
+          <button onClick={() => onExportar(idsSelecionados)} title="Exportar as selecionadas em PDF" className="botao-sutil px-3!">
+            <FileDown className="h-4 w-4" /> PDF
+          </button>
           <button onClick={() => setSelecionadas(new Set())} className="px-2 py-2 text-sm text-suave hover:text-texto">Cancelar</button>
         </div>
       )}
